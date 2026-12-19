@@ -200,6 +200,7 @@ export default function App() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
         <form onSubmit={sendLiveEvent} className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-4">
           <h2 className="text-sm font-semibold mb-3 flex items-center gap-2 text-cyan-400">
+            <AIAgentSearchBar />
             <Activity className="w-4 h-4" /> Live Threat / Log Ingestion (for real-time testing)
           </h2>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
