@@ -1,6 +1,7 @@
 import os
 import json
-from typing import Dict, Any, List
+import time
+from typing import Dict, Any
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -9,6 +10,13 @@ load_dotenv()
 
 API_KEY = os.getenv("GEMINI_API_KEY")
 client = genai.Client(api_key=API_KEY) if API_KEY else None
+
+# Ordered list of models to try if one returns 503 UNAVAILABLE
+FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
+]
 
 SYSTEM_PROMPT = """
 You are AegisSOC AI Agent, a senior Security Operations Center (SOC) analyst.
@@ -35,10 +43,9 @@ ALWAYS respond strictly in valid JSON with this schema:
 """
 
 def analyze_soc_query(user_query: str, soc_context: Dict[str, Any]) -> Dict[str, Any]:
-    """Send user query + summarized DB/log stats to Gemini and return structured JSON."""
     if not client:
         return {
-            "answer": "GEMINI_API_KEY is not configured in backend/.env. Add your key to enable the AI Agent.",
+            "answer": "GEMINI_API_KEY is not configured in backend/.env.",
             "decision": "NONE",
             "severity": "INFO",
             "recommended_actions": ["Set GEMINI_API_KEY in backend/.env and restart uvicorn."],
@@ -53,22 +60,30 @@ USER QUERY:
 {user_query}
 """
 
-    try:
-        response = client.models.generate_content(
-            model="gemini-3.8-flash",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                response_mime_type="application/json",
-                temperature=0.2,
-            ),
-        )
-        return json.loads(response.text)
-    except Exception as e:
-        return {
-            "answer": f"LLM analysis failed: {str(e)}",
-            "decision": "NONE",
-            "severity": "LOW",
-            "recommended_actions": ["Verify GEMINI_API_KEY and network access."],
-            "chart": {"type": "none", "title": "", "xKey": "label", "dataKeys": [], "data": []},
-        }
+    last_error = ""
+    for model_name in FALLBACK_MODELS:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    response_mime_type="application/json",
+                    temperature=0.2,
+                ),
+            )
+            return json.loads(response.text)
+        except Exception as e:
+            last_error = str(e)
+            if "503" in last_error or "UNAVAILABLE" in last_error:
+                time.sleep(0.5)
+                continue
+            break
+
+    return {
+        "answer": f"LLM analysis failed across fallback models: {last_error}",
+        "decision": "NONE",
+        "severity": "LOW",
+        "recommended_actions": ["Wait a moment and retry your query."],
+        "chart": {"type": "none", "title": "", "xKey": "label", "dataKeys": [], "data": []},
+    }
