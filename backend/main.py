@@ -1,3 +1,6 @@
+from pydantic import BaseModel
+from sqlalchemy import func
+from llm_agent import analyze_soc_query
 import io
 import json
 import pandas as pd
@@ -19,7 +22,7 @@ app = FastAPI(title="AegisSOC Multi-Agent Backend", version="6.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -161,3 +164,44 @@ def reset_all(db: Session = Depends(get_db)):
         a.last_message = "System reset complete"
     db.commit()
     return {"status": "reset_complete"}
+class AIQueryRequest(BaseModel):
+    query: str
+
+@app.post("/api/ai/query")
+def ai_agent_search(payload: AIQueryRequest, db: Session = Depends(get_db)):
+    total_incidents = db.query(func.count(Incident.id)).scalar() or 0
+    recent_incidents = (
+        db.query(Incident)
+        .order_by(Incident.id.desc())
+        .limit(40)
+        .all()
+    )
+
+    severity_counts = {}
+    type_counts = {}
+    recent_list = []
+
+    for inc in recent_incidents:
+        sev = getattr(inc, "severity", "UNKNOWN")
+        cat = getattr(inc, "event_type", None) or getattr(inc, "title", "Unknown")
+        severity_counts[sev] = severity_counts.get(sev, 0) + 1
+        type_counts[cat] = type_counts.get(cat, 0) + 1
+        recent_list.append({
+            "id": inc.id,
+            "severity": sev,
+            "event_type": cat,
+            "source_ip": getattr(inc, "source_ip", None),
+            "username": getattr(inc, "username", None),
+            "status": getattr(inc, "status", None),
+            "risk_score": getattr(inc, "risk_score", None),
+            "description": getattr(inc, "description", None),
+        })
+
+    soc_context = {
+        "total_incidents_in_db": total_incidents,
+        "severity_distribution_recent": severity_counts,
+        "event_type_distribution_recent": type_counts,
+        "recent_incidents": recent_list,
+    }
+
+    return analyze_soc_query(payload.query, soc_context)

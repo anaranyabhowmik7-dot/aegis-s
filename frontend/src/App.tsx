@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { ShieldAlert, Activity, Upload, Send, CheckCircle, XCircle, AlertTriangle, RefreshCw, Server, Cpu } from "lucide-react";
-
+import AIAgentSearchBar from "./components/AIAgentSearchBar";
 interface AgentTrace {
   agent: string;
   status: string;
